@@ -4,7 +4,7 @@ export HOST_UID HOST_GID
 DC  := docker compose
 RUN := $(DC) run --rm dev
 
-.PHONY: image toolchain mix gleam gleam-test asset-test db-up db-down db-reset deps test test-cluster fmt check release-image release-smoke cluster-up cluster-down
+.PHONY: image toolchain mix gleam gleam-test asset-test db-up db-down db-reset deps test test-cluster fmt check release-image release-smoke cluster-up cluster-down bots
 
 image:
 	$(DC) build dev
@@ -55,6 +55,9 @@ release-image:
 
 cluster-up: release-image
 	$(DC) --profile cluster up -d --wait
+
+bots:
+	$(DC) exec -T node1 bin/gavel rpc 'Gavel.Release.bots([$(ARGS)])'
 
 cluster-down:
 	$(DC) --profile cluster down
