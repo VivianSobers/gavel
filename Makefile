@@ -51,4 +51,4 @@ release-image:
 
 release-smoke: release-image
 	out=$$(docker run --rm -e DATABASE_URL=ecto://u:p@nowhere/db -e SECRET_KEY_BASE=$$(printf '%064d' 0) gavel:local bin/gavel eval 'IO.puts(:gavel_rules.version())') && test "$$out" = "0.1.0" && echo "$$out"
-
+	out=$$(docker run --rm -e RELEASE_NODE=gavel@x -e DATABASE_URL=ecto://u:p@nowhere/db -e SECRET_KEY_BASE=$$(printf '%064d' 0) gavel:local bin/gavel eval 'System.cmd("epmd", ["-daemon"]); {:ok, _} = Node.start(String.to_atom(System.fetch_env!("RELEASE_NODE")), :longnames); IO.puts(node())') && test "$$out" = "gavel@x" && echo "$$out"
