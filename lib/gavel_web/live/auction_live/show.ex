@@ -93,7 +93,15 @@ defmodule GavelWeb.AuctionLive.Show do
       <p id="owner-badge" class="badge badge-outline">served by {short_node(@view.owner)}</p>
 
       <p id="auction-status" class="text-lg font-semibold">
-        {status_line(@view, @now)}
+        <span
+          :if={@view.status == :open}
+          id="auction-countdown"
+          phx-hook="Countdown"
+          data-ends-at={@view.ends_at}
+        >
+          {status_line(@view, @now)}
+        </span>
+        <span :if={@view.status != :open}>{status_line(@view, @now)}</span>
       </p>
 
       <.form :if={@view.status == :open} for={@form} id="bid-form" phx-submit="bid">

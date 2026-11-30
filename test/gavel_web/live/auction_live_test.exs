@@ -239,6 +239,30 @@ defmodule GavelWeb.AuctionLiveTest do
   end
 
   describe "auction page" do
+    test "updates the countdown deadline after an extension broadcast", %{conn: conn} do
+      id = create_auction()
+      {:ok, view, _html} = live(conn, ~p"/auctions/#{id}")
+
+      assert has_element?(
+               view,
+               "#auction-countdown[phx-hook=Countdown][data-ends-at='#{@ends_at}']"
+             )
+
+      {:view, current} = Router.dispatch(id, :view)
+      ends_at = @ends_at + 30_000
+      extended = %{current | ends_at: ends_at, seq: current.seq + 1}
+      event = %Event{type: :extended, ends_at: ends_at}
+
+      Phoenix.PubSub.broadcast(
+        Gavel.PubSub,
+        "auction:" <> id,
+        {:auction_event, id, event, extended}
+      )
+
+      assert has_element?(view, "#auction-countdown[data-ends-at='#{ends_at}']")
+      refute has_element?(view, "#auction-countdown[data-ends-at='#{@ends_at}']")
+    end
+
     test "shows the owning node badge", %{conn: conn} do
       id = create_auction()
       {:ok, view, _html} = live(conn, ~p"/auctions/#{id}")
