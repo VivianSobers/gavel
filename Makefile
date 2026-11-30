@@ -4,7 +4,7 @@ export HOST_UID HOST_GID
 DC  := docker compose
 RUN := $(DC) run --rm dev
 
-.PHONY: image toolchain mix gleam gleam-test asset-test db-up db-down db-reset deps test test-cluster fmt check release-image release-smoke cluster-up cluster-down bots check-log
+.PHONY: image toolchain mix gleam gleam-test asset-test db-up db-down db-reset deps test test-cluster fmt check release-image release-smoke cluster-up cluster-down bots check-log chaos-run
 
 image:
 	$(DC) build dev
@@ -61,6 +61,16 @@ bots:
 
 check-log:
 	$(DC) exec -T node1 bin/gavel eval 'Gavel.Release.check("$(ACK_FILE)")'
+
+SEED ?= 42
+AUCTIONS ?= 40
+BIDDERS ?= 60
+DURATION ?= 120
+KILL_EVERY ?= 15
+DOWN ?= 5
+
+chaos-run:
+	bash scripts/chaos-run.sh $(SEED) $(AUCTIONS) $(BIDDERS) $(DURATION) $(KILL_EVERY) $(DOWN)
 
 cluster-down:
 	$(DC) --profile cluster down
