@@ -54,12 +54,15 @@ defmodule GavelWeb.AuctionLive.Index do
         <li
           :for={{id, auction} <- @open}
           id={"auction-#{id}"}
-          class="flex items-center justify-between gap-4 py-3"
+          class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-5"
         >
-          <.link navigate={~p"/auctions/#{id}"} class="font-medium hover:underline">
+          <.link
+            navigate={~p"/auctions/#{id}"}
+            class="min-w-0 break-words text-lg font-semibold hover:underline focus-visible:outline-2 focus-visible:outline-offset-4"
+          >
             {auction.title}
           </.link>
-          <span class="tabular-nums">{Format.money(price(auction))}</span>
+          <span class="text-2xl font-bold tracking-tight tabular-nums">{Format.money(price(auction))}</span>
         </li>
       </ul>
     </Layouts.app>

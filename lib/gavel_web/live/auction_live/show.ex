@@ -89,22 +89,47 @@ defmodule GavelWeb.AuctionLive.Show do
         <:subtitle>Sold by {@view.seller}</:subtitle>
       </.header>
 
-      <p id="watcher-count">{@watcher_count} watching</p>
-      <p id="owner-badge" class="badge badge-outline">served by {short_node(@view.owner)}</p>
+      <div class="flex flex-wrap items-center gap-3 text-sm text-base-content/70">
+        <p id="watcher-count">{@watcher_count} watching</p>
+        <p id="owner-badge" class="badge badge-outline">served by {short_node(@view.owner)}</p>
+      </div>
 
-      <p id="auction-status" class="text-lg font-semibold">
-        <span
-          :if={@view.status == :open}
-          id="auction-countdown"
-          phx-hook="Countdown"
-          data-ends-at={@view.ends_at}
-        >
-          {status_line(@view, @now)}
-        </span>
-        <span :if={@view.status != :open}>{status_line(@view, @now)}</span>
-      </p>
+      <section class="space-y-2 rounded-box bg-base-200 p-6" aria-label="Current price">
+        <p class="text-sm text-base-content/70">Current price</p>
+        <p id="current-price" class="text-4xl font-bold tracking-tight tabular-nums sm:text-5xl">
+          {Format.money(current_price(@view))}
+        </p>
+        <p :if={@view.high_bid} class="text-sm">High bidder: {@view.high_bid.bidder}</p>
+        <p :if={@view.status == :open} id="auction-status" class="font-semibold">
+          <span
+            id="auction-countdown"
+            phx-hook="Countdown"
+            data-ends-at={@view.ends_at}
+          >
+            {status_line(@view, @now)}
+          </span>
+        </p>
+      </section>
 
-      <.form :if={@view.status == :open} for={@form} id="bid-form" phx-submit="bid">
+      <div
+        :if={@view.status == :closed}
+        id="closed-banner"
+        role="status"
+        class="rounded-box border border-base-300 bg-base-200 p-4"
+      >
+        <p class="text-lg font-semibold">{status_line(@view, @now)}</p>
+        <p :if={@view.high_bid && !@view.reserve_met} class="text-sm text-base-content/70">
+          Reserve not met
+        </p>
+      </div>
+
+      <.form
+        :if={@view.status == :open}
+        for={@form}
+        id="bid-form"
+        phx-submit="bid"
+        class="space-y-4 border-y border-base-300 py-6"
+      >
         <p class="text-sm text-base-content/70">
           Minimum bid {Format.money(@view.minimum_next_bid)}
         </p>
@@ -113,14 +138,26 @@ defmodule GavelWeb.AuctionLive.Show do
         <.button variant="primary" phx-disable-with="Placing...">Place bid</.button>
       </.form>
 
-      <h2 class="text-sm font-semibold">Bids</h2>
-      <p :if={@view.recent_bids == []} class="text-base-content/70">No bids yet.</p>
-      <ol id="bid-ladder" class="divide-y divide-base-300">
-        <li :for={bid <- @view.recent_bids} class="flex justify-between gap-4 py-2">
-          <span>{bid.bidder}</span>
-          <span class="tabular-nums">{Format.money(bid.amount)}</span>
-        </li>
-      </ol>
+      <div class="overflow-x-auto">
+        <table id="bid-ladder" class="w-full text-sm">
+          <caption class="pb-3 text-left text-lg font-semibold">Bids</caption>
+          <thead class="border-b border-base-300 text-base-content/70">
+            <tr>
+              <th scope="col" class="py-3 text-left font-medium">Bidder</th>
+              <th scope="col" class="py-3 text-right font-medium">Amount</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-base-300">
+            <tr :for={bid <- @view.recent_bids}>
+              <td class="break-all py-3 pr-4">{bid.bidder}</td>
+              <td class="py-3 text-right font-semibold tabular-nums">{Format.money(bid.amount)}</td>
+            </tr>
+            <tr :if={@view.recent_bids == []}>
+              <td colspan="2" class="py-6 text-base-content/70">No bids yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </Layouts.app>
     """
   end
@@ -202,6 +239,9 @@ defmodule GavelWeb.AuctionLive.Show do
     if view.seq > socket.assigns.view.seq, do: assign(socket, view: view), else: socket
   end
 
+  defp current_price(%{high_bid: nil, minimum_next_bid: minimum}), do: minimum
+  defp current_price(%{high_bid: bid}), do: bid.amount
+
   defp status_line(%{status: :open, ends_at: ends_at}, now) when now >= ends_at do
     "Closing..."
   end
@@ -210,11 +250,11 @@ defmodule GavelWeb.AuctionLive.Show do
     "Ends in #{Format.remaining(ends_at - now)}"
   end
 
-  defp status_line(%{high_bid: nil}, _now), do: "No bids"
-  defp status_line(%{reserve_met: false}, _now), do: "Reserve not met"
+  defp status_line(%{high_bid: nil}, _now), do: "Ended without a winner"
+  defp status_line(%{reserve_met: false}, _now), do: "Ended without a winner"
 
   defp status_line(%{high_bid: bid}, _now) do
-    "Won by #{bid.bidder} for #{Format.money(bid.amount)}"
+    "Sold to #{bid.bidder} for #{Format.money(bid.amount)}"
   end
 
   defp rejection_message({:below_minimum, cents}) do

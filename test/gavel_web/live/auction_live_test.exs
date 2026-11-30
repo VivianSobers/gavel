@@ -423,6 +423,9 @@ defmodule GavelWeb.AuctionLiveTest do
       html = submit_bid(view, "bob", "12.50")
 
       assert html =~ "Bid placed"
+      assert has_element?(view, "table#bid-ladder th[scope=col]", "Bidder")
+      assert has_element?(view, "table#bid-ladder tbody tr", "bob")
+      assert has_element?(view, "#current-price", "$12.50")
       assert has_element?(view, "#bid-ladder", "bob")
       assert has_element?(view, "#bid-ladder", "$12.50")
 
@@ -458,6 +461,7 @@ defmodule GavelWeb.AuctionLiveTest do
       {:ok, view, _html} = live(conn, ~p"/auctions/#{id}")
 
       assert submit_bid(view, "bob", "1.00") =~ "must be at least $10.00"
+      assert has_element?(view, "#flash-error .alert-error", "must be at least $10.00")
       assert {:ok, [_opened]} = Store.load(id)
     end
 
@@ -549,7 +553,7 @@ defmodule GavelWeb.AuctionLiveTest do
 
       close(id)
 
-      assert render(view) =~ "Won by bob"
+      assert has_element?(view, "#closed-banner[role=status]", "Sold to bob for $20.00")
       refute has_element?(view, "#bid-form")
     end
 
@@ -558,19 +562,21 @@ defmodule GavelWeb.AuctionLiveTest do
       bid(id, "r1", "bob", 2_000)
       close(id)
 
-      {:ok, _view, html} = live(conn, ~p"/auctions/#{id}")
+      {:ok, view, html} = live(conn, ~p"/auctions/#{id}")
 
       assert html =~ "Reserve not met"
-      refute html =~ "Won by"
+      assert has_element?(view, "#closed-banner", "Ended without a winner")
+      refute html =~ "Sold to"
     end
 
     test "says when nobody bid", %{conn: conn} do
       id = create_auction()
       close(id)
 
-      {:ok, _view, html} = live(conn, ~p"/auctions/#{id}")
+      {:ok, view, html} = live(conn, ~p"/auctions/#{id}")
 
       assert html =~ "No bids"
+      assert has_element?(view, "#closed-banner", "Ended without a winner")
     end
   end
 end
