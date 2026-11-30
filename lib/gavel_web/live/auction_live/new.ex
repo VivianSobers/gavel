@@ -48,7 +48,7 @@ defmodule GavelWeb.AuctionLive.New do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} handle={@handle}>
       <.header>New auction</.header>
 
       <.form for={@form} id="auction-form" phx-submit="save">

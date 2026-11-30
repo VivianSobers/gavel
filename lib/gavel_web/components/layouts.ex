@@ -26,6 +26,7 @@ defmodule GavelWeb.Layouts do
 
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
+  attr :handle, :string, default: nil
 
   attr :current_scope, :map,
     default: nil,
@@ -39,9 +40,13 @@ defmodule GavelWeb.Layouts do
       <div class="flex-1">
         <.link navigate={~p"/"} class="text-lg font-semibold">Gavel</.link>
       </div>
-      <div class="flex-none">
+      <nav class="flex items-center gap-4">
+        <.link navigate={~p"/auctions/new"} class="hover:underline">New auction</.link>
+        <span :if={@handle}>
+          {@handle} <.link href={~p"/join"} class="hover:underline">change</.link>
+        </span>
         <.theme_toggle />
-      </div>
+      </nav>
     </header>
 
     <main class="px-4 py-8 sm:px-6 lg:px-8">

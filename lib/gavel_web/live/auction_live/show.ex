@@ -83,7 +83,7 @@ defmodule GavelWeb.AuctionLive.Show do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} handle={@handle}>
       <.header>
         {@view.title}
         <:subtitle>Sold by {@view.seller}</:subtitle>

@@ -82,6 +82,20 @@ defmodule GavelWeb.AuctionLiveTest do
     view |> form("#bid-form", bid: %{bidder: bidder, amount: amount}) |> render_submit()
   end
 
+  test "header shows the current handle and navigation on every auction page", %{conn: conn} do
+    id = create_auction()
+    conn = init_test_session(conn, handle: "carol_7")
+
+    for path <- [~p"/", ~p"/auctions/new", ~p"/auctions/#{id}"] do
+      {:ok, view, _html} = live(conn, path)
+
+      assert has_element?(view, "header.navbar", "carol_7")
+      assert has_element?(view, "header.navbar a[href='/']", "Gavel")
+      assert has_element?(view, "header.navbar a[href='/auctions/new']", "New auction")
+      assert has_element?(view, "header.navbar a[href='/join']", "change")
+    end
+  end
+
   describe "auction list" do
     test "escapes html in auction titles", %{conn: conn} do
       title = "<script>alert(1)</script>"

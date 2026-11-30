@@ -38,7 +38,7 @@ defmodule GavelWeb.AuctionLive.Index do
     assigns = assign(assigns, :open, open_auctions(assigns.auctions))
 
     ~H"""
-    <Layouts.app flash={@flash}>
+    <Layouts.app flash={@flash} handle={@handle}>
       <.header>
         Auctions
         <:actions>
