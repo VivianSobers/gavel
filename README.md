@@ -37,6 +37,8 @@ make cluster-down
 
 The database volume is retained.
 
+Watch the [short chaos run recording](docs/demo/chaos-run.cast) with `asciinema play docs/demo/chaos-run.cast` to see cluster startup, bots, node kills and the final checker report.
+
 ## Chaos run
 
 Run bots while killing and restarting app nodes:
