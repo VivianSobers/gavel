@@ -24,9 +24,13 @@ defmodule GavelWeb.Router do
     get "/join", HandleController, :new
     post "/join", HandleController, :create
 
-    live "/", AuctionLive.Index
-    live "/auctions/new", AuctionLive.New
-    live "/auctions/:id", AuctionLive.Show
+    live_session :bidders,
+      on_mount: GavelWeb.RequireHandle,
+      session: {GavelWeb.RequireHandle, :session, []} do
+      live "/", AuctionLive.Index
+      live "/auctions/new", AuctionLive.New
+      live "/auctions/:id", AuctionLive.Show
+    end
   end
 
   # Other scopes may use custom stacks.

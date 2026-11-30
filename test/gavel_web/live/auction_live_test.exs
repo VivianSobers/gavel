@@ -34,7 +34,7 @@ defmodule GavelWeb.AuctionLiveTest do
     def call(_node, _module, _function, _args, _timeout), do: {:error, :unavailable}
   end
 
-  setup do
+  setup %{conn: conn} do
     on_exit(fn ->
       for {_, pid, _, _} <- DynamicSupervisor.which_children(Gavel.Auction.Supervisor) do
         DynamicSupervisor.terminate_child(Gavel.Auction.Supervisor, pid)
@@ -42,7 +42,7 @@ defmodule GavelWeb.AuctionLiveTest do
     end)
 
     Clock.Test.set(@now)
-    :ok
+    {:ok, conn: init_test_session(conn, handle: "bidder")}
   end
 
   defp create_auction(attrs \\ []) do
