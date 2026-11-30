@@ -239,6 +239,25 @@ defmodule GavelWeb.AuctionLiveTest do
   end
 
   describe "auction page" do
+    test "shows the owning node badge", %{conn: conn} do
+      id = create_auction()
+      {:ok, view, _html} = live(conn, ~p"/auctions/#{id}")
+
+      assert has_element?(view, "#owner-badge", "served by #{node()}")
+    end
+
+    test "updates the badge with the owner's short name", %{conn: conn} do
+      id = create_auction()
+      {:ok, view, _html} = live(conn, ~p"/auctions/#{id}")
+      {:view, current} = Router.dispatch(id, :view)
+      updated = Map.merge(current, %{owner: :"gavel@node2.example.test", seq: current.seq + 1})
+
+      send(view.pid, {:auction_event, id, :owner_changed, updated})
+
+      assert has_element?(view, "#owner-badge", "served by gavel@node2")
+      refute render(view) =~ "node2.example.test"
+    end
+
     test "counts connected watchers as they join and leave", %{conn: conn} do
       id = create_auction()
       topic = "watchers:" <> id

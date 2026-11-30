@@ -41,6 +41,29 @@ defmodule Gavel.Auction.ServerPubsubTest do
     assert_receive {:auction_event, ^auction_id, %Event{type: :bid_accepted}, %View{}}
   end
 
+  test "views identify the owning node in replies and broadcasts", %{auction_id: auction_id} do
+    Phoenix.PubSub.subscribe(Gavel.PubSub, "auction:" <> auction_id)
+    Phoenix.PubSub.subscribe(Gavel.PubSub, "auctions")
+
+    assert {:view, initial} = Local.command(auction_id, :view)
+    assert Map.get(initial, :owner) == node()
+
+    command = {:place_bid, "req-owner", "bob", 1_000}
+    assert {:accepted, _bid, accepted} = Local.command(auction_id, command)
+    assert Map.get(accepted, :owner) == node()
+    assert_receive {:auction_event, ^auction_id, %Event{type: :bid_accepted}, ^accepted}
+    assert_receive {:auction_updated, ^auction_id, ^accepted}
+
+    assert {:duplicate, _bid, duplicate} = Local.command(auction_id, command)
+    assert Map.get(duplicate, :owner) == node()
+
+    Clock.Test.set(1_700_000_000_000)
+    assert {:closed, _winner, closed} = Local.command(auction_id, :close)
+    assert Map.get(closed, :owner) == node()
+    assert_receive {:auction_event, ^auction_id, %Event{type: :closed}, ^closed}
+    assert_receive {:auction_updated, ^auction_id, ^closed}
+  end
+
   test "accepted bid broadcasts on auctions summary topic", %{auction_id: auction_id} do
     Phoenix.PubSub.subscribe(Gavel.PubSub, "auctions")
 

@@ -90,6 +90,7 @@ defmodule GavelWeb.AuctionLive.Show do
       </.header>
 
       <p id="watcher-count">{@watcher_count} watching</p>
+      <p id="owner-badge" class="badge badge-outline">served by {short_node(@view.owner)}</p>
 
       <p id="auction-status" class="text-lg font-semibold">
         {status_line(@view, @now)}
@@ -118,6 +119,10 @@ defmodule GavelWeb.AuctionLive.Show do
 
   defp leave(socket, message) do
     socket |> put_flash(:error, message) |> push_navigate(to: ~p"/")
+  end
+
+  defp short_node(owner) do
+    owner |> to_string() |> String.split(".", parts: 2) |> hd()
   end
 
   defp track_watchers(id, socket) do

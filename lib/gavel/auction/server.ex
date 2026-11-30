@@ -61,7 +61,7 @@ defmodule Gavel.Auction.Server do
     case Store.load(auction_id) do
       {:ok, events} ->
         rules_state = Rules.fold(events)
-        view = Rules.view(rules_state)
+        view = %{Rules.view(rules_state) | owner: node()}
 
         case close_if_due(%{state | rules_state: rules_state, view: view}, Clock.now_ms()) do
           {:ok, new_state, _events} ->
@@ -186,7 +186,7 @@ defmodule Gavel.Auction.Server do
 
   defp apply_events(rules_state, events) do
     new_rules_state = Enum.reduce(events, rules_state, &Rules.evolve(&2, &1))
-    {new_rules_state, Rules.view(new_rules_state)}
+    {new_rules_state, %{Rules.view(new_rules_state) | owner: node()}}
   end
 
   defp broadcast_events(id, events, view) do

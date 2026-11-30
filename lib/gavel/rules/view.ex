@@ -14,7 +14,8 @@ defmodule Gavel.Rules.View do
     :minimum_next_bid,
     :ends_at,
     :seq,
-    :reserve_met
+    :reserve_met,
+    :owner
   ]
 
   @type t :: %__MODULE__{
@@ -26,7 +27,8 @@ defmodule Gavel.Rules.View do
           minimum_next_bid: integer(),
           ends_at: integer(),
           seq: integer(),
-          reserve_met: boolean()
+          reserve_met: boolean(),
+          owner: node() | nil
         }
 
   @doc false
