@@ -32,6 +32,59 @@ defmodule Gavel.Auction.ServerFenceTest do
     %{auction_id: auction_id}
   end
 
+  test "losing the lease returns stale and stops without appending", %{auction_id: auction_id} do
+    assert {:view, %{seq: 1}} = Local.command(auction_id, :view)
+    [{pid, _}] = Registry.lookup(Gavel.Auction.Registry, auction_id)
+    ref = Process.monitor(pid)
+
+    assert {:ok, 2} = Store.acquire_lease(auction_id, "next-owner")
+
+    assert {:error, :stale} =
+             Local.command(auction_id, {:place_bid, "req-fenced", "bob", 1_000})
+
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
+    assert {:ok, [%Event{type: :opened}]} = Store.load(auction_id)
+  end
+
+  test "acquires the lease before loading an earlier owner's duplicate outcome", %{
+    auction_id: auction_id
+  } do
+    {:ok, epoch} = Store.acquire_lease(auction_id, "earlier-owner")
+    bid = %Bid{request_id: "req-prior", bidder: "bob", amount: 1_000, at: Clock.now_ms()}
+    assert {:ok, 2} = Store.append(auction_id, 1, [%Event{type: :bid_accepted, bid: bid}], epoch)
+
+    handler = {__MODULE__, auction_id}
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:gavel, :repo, :query],
+        fn _, _, metadata, test_pid ->
+          cond do
+            String.starts_with?(metadata.query, "INSERT INTO auction_leases") ->
+              send(test_pid, {:startup_query, :lease})
+
+            metadata.source == "events" ->
+              send(test_pid, {:startup_query, :load})
+
+            true ->
+              :ok
+          end
+        end,
+        self()
+      )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+
+    assert {:duplicate, ^bid, %{seq: 2, high_bid: ^bid}} =
+             Local.command(auction_id, {:place_bid, "req-prior", "bob", 1_000})
+
+    assert_receive {:startup_query, first_query}
+    assert first_query == :lease
+    assert_receive {:startup_query, :load}
+    assert {:ok, [%Event{type: :opened}, %Event{bid: ^bid}]} = Store.load(auction_id)
+  end
+
   test "conflict returns stale, stops server, fresh restart sees extra event", %{
     auction_id: auction_id
   } do

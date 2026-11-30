@@ -27,21 +27,24 @@ defmodule Gavel.Store do
   @doc """
   Acquires an auction lease for an owner and returns its next fencing epoch.
   """
-  @spec acquire_lease(binary(), binary()) :: {:ok, pos_integer()}
+  @spec acquire_lease(binary(), binary()) :: {:ok, pos_integer()} | {:error, :not_found}
   def acquire_lease(auction_id, owner) do
-    %{rows: [[epoch]]} =
-      Repo.query!(
-        """
-        INSERT INTO auction_leases (auction_id, owner, epoch, updated_at)
-        VALUES ($1, $2, 1, now())
-        ON CONFLICT (auction_id) DO UPDATE
-        SET epoch = auction_leases.epoch + 1, owner = EXCLUDED.owner, updated_at = now()
-        RETURNING epoch
-        """,
-        [Ecto.UUID.dump!(auction_id), owner]
-      )
-
-    {:ok, epoch}
+    with {:ok, id} <- Ecto.UUID.dump(auction_id),
+         %{rows: [[epoch]]} <-
+           Repo.query!(
+             """
+             INSERT INTO auction_leases (auction_id, owner, epoch, updated_at)
+             SELECT id, $2, 1, now() FROM auctions WHERE id = $1
+             ON CONFLICT (auction_id) DO UPDATE
+             SET epoch = auction_leases.epoch + 1, owner = EXCLUDED.owner, updated_at = now()
+             RETURNING epoch
+             """,
+             [id, owner]
+           ) do
+      {:ok, epoch}
+    else
+      _ -> {:error, :not_found}
+    end
   end
 
   @doc """

@@ -59,9 +59,9 @@ defmodule Gavel.Auction.Server do
 
   @impl true
   def handle_continue(:load, %{auction_id: auction_id} = state) do
-    case Store.load(auction_id) do
-      {:ok, events} ->
-        {:ok, epoch} = Store.acquire_lease(auction_id, Atom.to_string(node()))
+    case Store.acquire_lease(auction_id, to_string(node())) do
+      {:ok, epoch} ->
+        {:ok, events} = Store.load(auction_id)
         rules_state = Rules.fold(events)
         view = %{Rules.view(rules_state) | owner: node()}
 

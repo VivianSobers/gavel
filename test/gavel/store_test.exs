@@ -95,6 +95,11 @@ defmodule Gavel.StoreTest do
       %{auction_id: auction.id}
     end
 
+    test "unknown or invalid auction ids return not_found" do
+      assert {:error, :not_found} = Store.acquire_lease(Ecto.UUID.generate(), "node1")
+      assert {:error, :not_found} = Store.acquire_lease("invalid", "node1")
+    end
+
     test "first acquisition returns epoch 1", %{auction_id: auction_id} do
       assert {:ok, 1} = Store.acquire_lease(auction_id, "node1")
 
