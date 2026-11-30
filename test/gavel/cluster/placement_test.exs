@@ -65,7 +65,8 @@ defmodule Gavel.Cluster.PlacementTest do
         winner: nil
       }
 
-      assert {:ok, 2} = Store.append(closed_id, 1, [close_event])
+      {:ok, epoch} = Store.acquire_lease(closed_id, "node1")
+      assert {:ok, 2} = Store.append(closed_id, 1, [close_event], epoch)
 
       # None of the servers should be running before reconcile
       assert Registry.lookup(Gavel.Auction.Registry, open_id1) == []

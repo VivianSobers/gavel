@@ -208,7 +208,7 @@ defmodule Gavel.StoreTest do
     end
   end
 
-  describe "append/3" do
+  describe "append/4" do
     setup do
       config = %Config{
         title: "Vintage Watch",
@@ -225,7 +225,9 @@ defmodule Gavel.StoreTest do
       %{auction_id: auction_id}
     end
 
-    test "append at 1 returns {:ok, 2} and persists event", %{auction_id: auction_id} do
+    test "append with the current epoch persists the event", %{auction_id: auction_id} do
+      {:ok, epoch} = Store.acquire_lease(auction_id, "node1")
+
       event = %Event{
         type: :bid_accepted,
         bid: %Bid{
@@ -236,12 +238,14 @@ defmodule Gavel.StoreTest do
         }
       }
 
-      assert {:ok, 2} = Store.append(auction_id, 1, [event])
+      assert {:ok, 2} = Store.append(auction_id, 1, [event], epoch)
       assert {:ok, [_opened, loaded_event]} = Store.load(auction_id)
       assert loaded_event == event
     end
 
     test "second append at 1 returns {:error, :conflict}", %{auction_id: auction_id} do
+      {:ok, epoch} = Store.acquire_lease(auction_id, "node1")
+
       event1 = %Event{
         type: :bid_accepted,
         bid: %Bid{
@@ -262,14 +266,16 @@ defmodule Gavel.StoreTest do
         }
       }
 
-      assert {:ok, 2} = Store.append(auction_id, 1, [event1])
-      assert Store.append(auction_id, 1, [event2]) == {:error, :conflict}
+      assert {:ok, 2} = Store.append(auction_id, 1, [event1], epoch)
+      assert Store.append(auction_id, 1, [event2], epoch) == {:error, :conflict}
 
       assert {:ok, [_opened, stored_event]} = Store.load(auction_id)
       assert stored_event == event1
     end
 
     test "two-event batch whose second seq collides stores neither", %{auction_id: auction_id} do
+      {:ok, epoch} = Store.acquire_lease(auction_id, "node1")
+
       colliding_event = %Event{
         type: :bid_accepted,
         bid: %Bid{
@@ -310,7 +316,8 @@ defmodule Gavel.StoreTest do
         }
       }
 
-      assert Store.append(auction_id, 1, [batch_event1, batch_event2]) == {:error, :conflict}
+      assert Store.append(auction_id, 1, [batch_event1, batch_event2], epoch) ==
+               {:error, :conflict}
 
       assert Repo.get_by(EventRecord, auction_id: auction_id, seq: 2) == nil
       assert {:ok, [loaded1, loaded3]} = Store.load(auction_id)
@@ -321,6 +328,8 @@ defmodule Gavel.StoreTest do
     test "two different seqs with the same request id returns {:error, :conflict}", %{
       auction_id: auction_id
     } do
+      {:ok, epoch} = Store.acquire_lease(auction_id, "node1")
+
       event1 = %Event{
         type: :bid_accepted,
         bid: %Bid{
@@ -341,14 +350,16 @@ defmodule Gavel.StoreTest do
         }
       }
 
-      assert {:ok, 2} = Store.append(auction_id, 1, [event1])
-      assert Store.append(auction_id, 2, [event2]) == {:error, :conflict}
+      assert {:ok, 2} = Store.append(auction_id, 1, [event1], epoch)
+      assert Store.append(auction_id, 2, [event2], epoch) == {:error, :conflict}
 
       assert {:ok, [_opened, stored_event]} = Store.load(auction_id)
       assert stored_event == event1
     end
 
     test "appending a :closed event sets auctions.closed_at", %{auction_id: auction_id} do
+      {:ok, epoch} = Store.acquire_lease(auction_id, "node1")
+
       Clock.Test.set(1_700_000_100_000)
 
       event = %Event{
@@ -361,13 +372,15 @@ defmodule Gavel.StoreTest do
         }
       }
 
-      assert {:ok, 2} = Store.append(auction_id, 1, [event])
+      assert {:ok, 2} = Store.append(auction_id, 1, [event], epoch)
 
       auction = Repo.get!(AuctionRecord, auction_id)
       assert auction.closed_at == ~U[2023-11-14 22:15:00.000000Z]
     end
 
     test "a conflicting close leaves auctions.closed_at null", %{auction_id: auction_id} do
+      {:ok, epoch} = Store.acquire_lease(auction_id, "node1")
+
       prior_event = %Event{
         type: :bid_accepted,
         bid: %Bid{
@@ -378,17 +391,38 @@ defmodule Gavel.StoreTest do
         }
       }
 
-      assert {:ok, 2} = Store.append(auction_id, 1, [prior_event])
+      assert {:ok, 2} = Store.append(auction_id, 1, [prior_event], epoch)
 
       close_event = %Event{
         type: :closed,
         winner: nil
       }
 
-      assert Store.append(auction_id, 1, [close_event]) == {:error, :conflict}
+      assert Store.append(auction_id, 1, [close_event], epoch) == {:error, :conflict}
 
       auction = Repo.get!(AuctionRecord, auction_id)
       assert auction.closed_at == nil
+    end
+
+    test "an old epoch conflicts without writing events or closing the auction", %{
+      auction_id: auction_id
+    } do
+      {:ok, epoch} = Store.acquire_lease(auction_id, "node1")
+      assert {:ok, 2} = Store.acquire_lease(auction_id, "node2")
+
+      assert {:error, :conflict} =
+               Store.append(auction_id, 1, [%Event{type: :closed, winner: nil}], epoch)
+
+      assert {:ok, [%Event{type: :opened}]} = Store.load(auction_id)
+      assert Repo.get!(AuctionRecord, auction_id).closed_at == nil
+    end
+
+    test "an auction with no lease conflicts without writing events", %{auction_id: auction_id} do
+      assert {:error, :conflict} =
+               Store.append(auction_id, 1, [%Event{type: :closed, winner: nil}], 1)
+
+      assert {:ok, [%Event{type: :opened}]} = Store.load(auction_id)
+      assert Repo.get!(AuctionRecord, auction_id).closed_at == nil
     end
   end
 
@@ -430,7 +464,8 @@ defmodule Gavel.StoreTest do
         winner: nil
       }
 
-      assert {:ok, 2} = Store.append(closed_id, 1, [close_event])
+      {:ok, epoch} = Store.acquire_lease(closed_id, "node1")
+      assert {:ok, 2} = Store.append(closed_id, 1, [close_event], epoch)
 
       assert Store.open_auction_ids() == [open_id]
     end

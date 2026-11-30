@@ -46,13 +46,22 @@ defmodule Gavel.Store do
 
   @doc """
   Appends events for an auction starting at `expected_seq + 1` in one transaction.
-  Returns `{:ok, new_seq}` on success or `{:error, :conflict}` on a unique violation
-  on the sequence primary key or request id index. Appending a `:closed` event sets
+  Returns `{:ok, new_seq}` on success or `{:error, :conflict}` for a missing or
+  stale lease epoch or a unique violation on the sequence primary key or request id index. Appending a `:closed` event sets
   `auctions.closed_at` in the same transaction.
   """
-  @spec append(binary(), integer(), [Event.t()]) :: {:ok, integer()} | {:error, :conflict}
-  def append(auction_id, expected_seq, events) do
+  @spec append(binary(), integer(), [Event.t()], pos_integer()) ::
+          {:ok, integer()} | {:error, :conflict}
+  def append(auction_id, expected_seq, events, epoch) do
     Repo.transaction(fn ->
+      case Repo.query!(
+             "SELECT epoch FROM auction_leases WHERE auction_id = $1 FOR SHARE",
+             [Ecto.UUID.dump!(auction_id)]
+           ) do
+        %{rows: [[^epoch]]} -> :ok
+        _ -> Repo.rollback(:conflict)
+      end
+
       events
       |> Enum.with_index(expected_seq + 1)
       |> Enum.each(fn {event, seq} ->

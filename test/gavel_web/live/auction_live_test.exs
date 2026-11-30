@@ -404,7 +404,8 @@ defmodule GavelWeb.AuctionLiveTest do
 
       # Committed behind the server's back and never broadcast, as when a node
       # dies between the commit and the broadcast.
-      assert {:ok, 2} = Store.append(id, 1, [%Event{type: :closed, winner: nil}])
+      %{epoch: epoch} = :sys.get_state(pid)
+      assert {:ok, 2} = Store.append(id, 1, [%Event{type: :closed, winner: nil}], epoch)
       ref = Process.monitor(pid)
       :ok = DynamicSupervisor.terminate_child(Gavel.Auction.Supervisor, pid)
       assert_receive {:DOWN, ^ref, :process, ^pid, _reason}

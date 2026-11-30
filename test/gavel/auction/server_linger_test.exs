@@ -90,7 +90,8 @@ defmodule Gavel.Auction.ServerLingerTest do
     auction_id: auction_id
   } do
     closed_event = %Event{type: :closed, winner: nil}
-    {:ok, 2} = Store.append(auction_id, 1, [closed_event])
+    {:ok, epoch} = Store.acquire_lease(auction_id, "node1")
+    {:ok, 2} = Store.append(auction_id, 1, [closed_event], epoch)
 
     {:ok, pid} = DynamicSupervisor.start_child(Gavel.Auction.Supervisor, {Server, auction_id})
     ref = Process.monitor(pid)

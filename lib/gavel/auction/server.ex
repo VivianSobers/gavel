@@ -49,6 +49,7 @@ defmodule Gavel.Auction.Server do
     {:ok,
      %{
        auction_id: auction_id,
+       epoch: nil,
        rules_state: nil,
        view: nil,
        timer_ref: nil,
@@ -60,10 +61,14 @@ defmodule Gavel.Auction.Server do
   def handle_continue(:load, %{auction_id: auction_id} = state) do
     case Store.load(auction_id) do
       {:ok, events} ->
+        {:ok, epoch} = Store.acquire_lease(auction_id, Atom.to_string(node()))
         rules_state = Rules.fold(events)
         view = %{Rules.view(rules_state) | owner: node()}
 
-        case close_if_due(%{state | rules_state: rules_state, view: view}, Clock.now_ms()) do
+        case close_if_due(
+               %{state | epoch: epoch, rules_state: rules_state, view: view},
+               Clock.now_ms()
+             ) do
           {:ok, new_state, _events} ->
             {:noreply, new_state}
 
@@ -136,7 +141,7 @@ defmodule Gavel.Auction.Server do
   # Appends the decided events behind the sequence fence, then applies and
   # broadcasts them. `:stale` means another writer appended first.
   defp commit(events, %{auction_id: id, rules_state: rules_state, view: view} = state) do
-    case Store.append(id, view.seq, events) do
+    case Store.append(id, view.seq, events, state.epoch) do
       {:ok, _new_seq} ->
         {new_rules_state, new_view} = apply_events(rules_state, events)
         broadcast_events(id, events, new_view)

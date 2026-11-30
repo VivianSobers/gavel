@@ -50,13 +50,19 @@ defmodule Gavel.CheckTest do
     auction_id =
       insert_log([1], snipe_window_ms: 5_000, extension_ms: 30_000, max_extensions: 1)
 
+    {:ok, epoch} = Gavel.Store.acquire_lease(auction_id, "node1")
     bid = %Bid{request_id: "late", bidder: "bidder", amount: 1_000, at: @ends_at - 1_000}
 
     assert {:ok, 3} =
-             Gavel.Store.append(auction_id, 1, [
-               %Event{type: :bid_accepted, bid: bid},
-               %Event{type: :extended, ends_at: @ends_at + 29_000}
-             ])
+             Gavel.Store.append(
+               auction_id,
+               1,
+               [
+                 %Event{type: :bid_accepted, bid: bid},
+                 %Event{type: :extended, ends_at: @ends_at + 29_000}
+               ],
+               epoch
+             )
 
     Clock.Test.set(@ends_at + 39_000)
     assert %{ok: true, violations: []} = Check.run([])
@@ -69,10 +75,11 @@ defmodule Gavel.CheckTest do
   test "requires a single final close with the expected winner" do
     auction_id = insert_log([1, 2])
     {:ok, [_, %{bid: winner}]} = Gavel.Store.load(auction_id)
+    {:ok, epoch} = Gavel.Store.acquire_lease(auction_id, "node1")
     close = %Event{type: :closed, winner: winner}
     Clock.Test.set(@ends_at + 10_001)
 
-    assert {:ok, 3} = Gavel.Store.append(auction_id, 2, [close])
+    assert {:ok, 3} = Gavel.Store.append(auction_id, 2, [close], epoch)
     assert %{ok: true, violations: []} = Check.run([])
 
     record = Repo.get_by!(EventRecord, auction_id: auction_id, seq: 3)
@@ -82,13 +89,16 @@ defmodule Gavel.CheckTest do
 
     {_, payload, _} = Codec.encode(close)
     record |> change(payload: payload) |> Repo.update!()
-    assert {:ok, 4} = Gavel.Store.append(auction_id, 3, [close])
+    assert {:ok, 4} = Gavel.Store.append(auction_id, 3, [close], epoch)
     assert %{ok: false, violations: [%{kind: "invalid_history"}]} = Check.run([])
 
     Repo.get_by!(EventRecord, auction_id: auction_id, seq: 4) |> Repo.delete!()
 
     bid = %Bid{request_id: "after-close", bidder: "another", amount: 3_000, at: 200}
-    assert {:ok, 4} = Gavel.Store.append(auction_id, 3, [%Event{type: :bid_accepted, bid: bid}])
+
+    assert {:ok, 4} =
+             Gavel.Store.append(auction_id, 3, [%Event{type: :bid_accepted, bid: bid}], epoch)
+
     assert %{ok: false, violations: [%{kind: "invalid_history"}]} = Check.run([])
   end
 

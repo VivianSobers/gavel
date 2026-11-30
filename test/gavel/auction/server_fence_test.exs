@@ -42,6 +42,7 @@ defmodule Gavel.Auction.ServerFenceTest do
     assert view.seq == 2
     [{server_pid, _}] = Registry.lookup(Gavel.Auction.Registry, auction_id)
     ref = Process.monitor(server_pid)
+    %{epoch: epoch} = :sys.get_state(server_pid)
 
     # Append an event directly behind the server's back (seq 3 in the DB).
     extra_event = %Event{
@@ -49,7 +50,7 @@ defmodule Gavel.Auction.ServerFenceTest do
       bid: %Bid{request_id: "req-shadow", bidder: "carol", amount: 1_100, at: 1_699_000_000_001}
     }
 
-    assert {:ok, 3} = Store.append(auction_id, 2, [extra_event])
+    assert {:ok, 3} = Store.append(auction_id, 2, [extra_event], epoch)
 
     # The server still thinks seq = 2; its next append will collide with the seq-3 row.
     assert {:error, :stale} =
@@ -75,6 +76,7 @@ defmodule Gavel.Auction.ServerFenceTest do
 
     [{server_pid, _}] = Registry.lookup(Gavel.Auction.Registry, auction_id)
     ref = Process.monitor(server_pid)
+    %{epoch: epoch} = :sys.get_state(server_pid)
 
     # Behind the server's back carol outbids bob and bob retakes the lead, so the
     # server still believes bob's first bid is high and that he cannot bid again.
@@ -83,10 +85,15 @@ defmodule Gavel.Auction.ServerFenceTest do
     bob = %Bid{request_id: "req-3", bidder: "bob", amount: 9_000, at: at}
 
     assert {:ok, 4} =
-             Store.append(auction_id, 2, [
-               %Event{type: :bid_accepted, bid: carol},
-               %Event{type: :bid_accepted, bid: bob}
-             ])
+             Store.append(
+               auction_id,
+               2,
+               [
+                 %Event{type: :bid_accepted, bid: carol},
+                 %Event{type: :bid_accepted, bid: bob}
+               ],
+               epoch
+             )
 
     assert {:error, :stale} =
              Local.command(auction_id, {:place_bid, "req-3", "bob", 9_000})
