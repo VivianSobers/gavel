@@ -4,7 +4,7 @@ export HOST_UID HOST_GID
 DC  := docker compose
 RUN := $(DC) run --rm dev
 
-.PHONY: image toolchain mix gleam gleam-test db-up db-down db-reset deps test test-cluster fmt check release-image release-smoke
+.PHONY: image toolchain mix gleam gleam-test asset-test db-up db-down db-reset deps test test-cluster fmt check release-image release-smoke
 
 image:
 	$(DC) build dev
@@ -20,6 +20,9 @@ gleam:
 
 gleam-test:
 	$(RUN) sh -c 'cd rules && gleam test'
+
+asset-test:
+	docker run --rm --user $(HOST_UID):$(HOST_GID) -v "$(CURDIR):/app" -w /app/assets/js node:22.16.0-bookworm-slim node --test
 
 db-up:
 	$(DC) up -d --wait db
@@ -43,6 +46,7 @@ fmt:
 	$(RUN) sh -c 'mix format && cd rules && gleam format'
 
 check: db-up
+	$(MAKE) asset-test
 	$(RUN) sh -c 'mix format --check-formatted && (cd rules && gleam format --check && gleam test) && mix credo --strict && mix compile --warnings-as-errors && mix test'
 	$(MAKE) test-cluster
 
