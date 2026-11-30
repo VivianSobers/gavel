@@ -83,6 +83,18 @@ defmodule GavelWeb.AuctionLiveTest do
   end
 
   describe "auction list" do
+    test "escapes html in auction titles", %{conn: conn} do
+      title = "<script>alert(1)</script>"
+      id = create_auction(title: title)
+
+      {:ok, view, html} = live(conn, ~p"/")
+
+      assert view |> element("#auction-#{id} a") |> render() =~
+               "&lt;script&gt;alert(1)&lt;/script&gt;"
+
+      refute html =~ title
+    end
+
     test "shows open auctions with their price and a link", %{conn: conn} do
       id = create_auction()
       bid(id, "r1", "bob", 2_500)
@@ -239,6 +251,16 @@ defmodule GavelWeb.AuctionLiveTest do
   end
 
   describe "auction page" do
+    test "escapes html in the auction title", %{conn: conn} do
+      title = "<script>alert(1)</script>"
+      id = create_auction(title: title)
+
+      {:ok, view, html} = live(conn, ~p"/auctions/#{id}")
+
+      assert view |> element("h1") |> render() =~ "&lt;script&gt;alert(1)&lt;/script&gt;"
+      refute html =~ title
+    end
+
     test "updates the countdown deadline after an extension broadcast", %{conn: conn} do
       id = create_auction()
       {:ok, view, _html} = live(conn, ~p"/auctions/#{id}")
