@@ -4,6 +4,8 @@ gavel, is a clustered realtime auction service written in Elixir and Gleam. Each
 
 Status: early. The toolchain, the Phoenix app and the Gleam rules package are in place. The auction rules, clustering and web UI are being built.
 
+Read the [architecture](docs/architecture.md) for the request path, database fences, handover and checker.
+
 ## Guarantees
 
 When finished, gavel promises the following, and a checker that runs after every chaos test verifies them:
