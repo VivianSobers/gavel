@@ -1,13 +1,84 @@
 defmodule Gavel.CheckTest do
-  use Gavel.DataCase, async: true
+  use Gavel.DataCase, async: false
 
   alias Gavel.Check
+  alias Gavel.Clock
   alias Gavel.Rules.Bid
   alias Gavel.Rules.Config
   alias Gavel.Rules.Event
   alias Gavel.Store.AuctionRecord
   alias Gavel.Store.Codec
   alias Gavel.Store.EventRecord
+
+  @ends_at 1_700_000_000_000
+
+  setup do
+    Clock.Test.set(@ends_at)
+  end
+
+  test "reports every unclosed auction only after the ten second grace period" do
+    overdue = for _ <- 1..2, do: insert_log([1])
+
+    for now <- [@ends_at - 1, @ends_at, @ends_at + 9_999, @ends_at + 10_000] do
+      Clock.Test.set(now)
+      assert %{ok: true, violations: []} = Check.run([])
+    end
+
+    Clock.Test.set(@ends_at + 10_001)
+    assert %{ok: false, violations: violations} = Check.run([])
+
+    assert Enum.sort_by(violations, & &1.auction_id) ==
+             Enum.sort_by(
+               for(auction_id <- overdue, do: %{auction_id: auction_id, kind: "unclosed"}),
+               & &1.auction_id
+             )
+  end
+
+  test "uses the extended end time for the close grace period" do
+    auction_id =
+      insert_log([1], snipe_window_ms: 5_000, extension_ms: 30_000, max_extensions: 1)
+
+    bid = %Bid{request_id: "late", bidder: "bidder", amount: 1_000, at: @ends_at - 1_000}
+
+    assert {:ok, 3} =
+             Gavel.Store.append(auction_id, 1, [
+               %Event{type: :bid_accepted, bid: bid},
+               %Event{type: :extended, ends_at: @ends_at + 29_000}
+             ])
+
+    Clock.Test.set(@ends_at + 39_000)
+    assert %{ok: true, violations: []} = Check.run([])
+    Clock.Test.advance(1)
+
+    assert %{ok: false, violations: [%{auction_id: ^auction_id, kind: "unclosed"}]} =
+             Check.run([])
+  end
+
+  test "requires a single final close with the expected winner" do
+    auction_id = insert_log([1, 2])
+    {:ok, [_, %{bid: winner}]} = Gavel.Store.load(auction_id)
+    close = %Event{type: :closed, winner: winner}
+    Clock.Test.set(@ends_at + 10_001)
+
+    assert {:ok, 3} = Gavel.Store.append(auction_id, 2, [close])
+    assert %{ok: true, violations: []} = Check.run([])
+
+    record = Repo.get_by!(EventRecord, auction_id: auction_id, seq: 3)
+    record |> change(payload: %{"winner" => nil}) |> Repo.update!()
+
+    assert %{ok: false, violations: [%{kind: "invalid_history"}]} = Check.run([])
+
+    {_, payload, _} = Codec.encode(close)
+    record |> change(payload: payload) |> Repo.update!()
+    assert {:ok, 4} = Gavel.Store.append(auction_id, 3, [close])
+    assert %{ok: false, violations: [%{kind: "invalid_history"}]} = Check.run([])
+
+    Repo.get_by!(EventRecord, auction_id: auction_id, seq: 4) |> Repo.delete!()
+
+    bid = %Bid{request_id: "after-close", bidder: "another", amount: 3_000, at: 200}
+    assert {:ok, 4} = Gavel.Store.append(auction_id, 3, [%Event{type: :bid_accepted, bid: bid}])
+    assert %{ok: false, violations: [%{kind: "invalid_history"}]} = Check.run([])
+  end
 
   test "reports the first missing sequence in every gapped auction log" do
     middle_gap = insert_log([1, 3, 4])
@@ -133,17 +204,21 @@ defmodule Gavel.CheckTest do
     }
   end
 
-  defp insert_log(seqs) do
-    config = %Config{
-      title: "Lot",
-      seller: "seller",
-      starting_price: 1_000,
-      reserve: nil,
-      ends_at: 1_700_000_000_000,
-      snipe_window_ms: 0,
-      extension_ms: 0,
-      max_extensions: 0
-    }
+  defp insert_log(seqs, overrides \\ []) do
+    config =
+      struct!(
+        %Config{
+          title: "Lot",
+          seller: "seller",
+          starting_price: 1_000,
+          reserve: nil,
+          ends_at: @ends_at,
+          snipe_window_ms: 0,
+          extension_ms: 0,
+          max_extensions: 0
+        },
+        overrides
+      )
 
     {_, config_payload, _} = Codec.encode(%Event{type: :opened, config: config})
 

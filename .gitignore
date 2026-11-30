@@ -1,5 +1,6 @@
 /docs/superpowers/
 /.units/
+/runs/
 /.cache/
 /rules/build/
 .env
