@@ -18,9 +18,22 @@ services:
         condition: service_healthy
         required: false
 
+  migrate:
+    image: gavel:local
+    profiles: [cluster]
+    command: ["bin/gavel", "eval", "Gavel.Release.migrate"]
+    restart: "no"
+    environment:
+      DATABASE_URL: "${DATABASE_URL:-ecto://postgres:postgres@db/gavel}"
+      SECRET_KEY_BASE: "${SECRET_KEY_BASE:-0000000000000000000000000000000000000000000000000000000000000000}"
+    depends_on:
+      db:
+        condition: service_healthy
+
   db:
     image: postgres:17.11-bookworm
     environment:
+      POSTGRES_DB: gavel
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     healthcheck:
