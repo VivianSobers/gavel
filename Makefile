@@ -55,4 +55,15 @@ release-image:
 
 release-smoke: release-image
 	out=$$(docker run --rm -e DATABASE_URL=ecto://u:p@nowhere/db -e SECRET_KEY_BASE=$$(printf '%064d' 0) gavel:local bin/gavel eval 'IO.puts(:gavel_rules.version())') && test "$$out" = "0.1.0" && echo "$$out"
-	out=$$(docker run --rm -e RELEASE_NODE=gavel@x -e DATABASE_URL=ecto://u:p@nowhere/db -e SECRET_KEY_BASE=$$(printf '%064d' 0) gavel:local bin/gavel eval 'System.cmd("epmd", ["-daemon"]); {:ok, _} = Node.start(String.to_atom(System.fetch_env!("RELEASE_NODE")), :longnames); IO.puts(node())') && test "$$out" = "gavel@x" && echo "$$out"
+	@set -eu; \
+	c=$$(docker run -d -e RELEASE_NODE=gavel@127.0.0.1 -e GAVEL_COOKIE=smoke -e RELEASE_BOOT_SCRIPT=start_clean -e DATABASE_URL=ecto://u:p@nowhere/db -e SECRET_KEY_BASE=$$(printf '%064d' 0) gavel:local bin/gavel start); \
+	trap 'docker rm -f "$$c" >/dev/null 2>&1' EXIT; \
+	trap 'exit 1' HUP INT TERM; \
+	attempt=0; \
+	until out=$$(docker exec "$$c" bin/gavel rpc 'IO.puts(node()); IO.puts(Node.get_cookie())' 2>&1); do \
+		attempt=$$((attempt + 1)); \
+		if [ "$$attempt" -ge 30 ]; then printf '%s\n' "$$out"; docker logs "$$c"; exit 1; fi; \
+		sleep 1; \
+	done; \
+	printf '%s\n' "$$out"; \
+	test "$$out" = "$$(printf 'gavel@127.0.0.1\nsmoke')"
