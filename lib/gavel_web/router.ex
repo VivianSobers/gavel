@@ -21,6 +21,9 @@ defmodule GavelWeb.Router do
   scope "/", GavelWeb do
     pipe_through :browser
 
+    get "/join", HandleController, :new
+    post "/join", HandleController, :create
+
     live "/", AuctionLive.Index
     live "/auctions/new", AuctionLive.New
     live "/auctions/:id", AuctionLive.Show
