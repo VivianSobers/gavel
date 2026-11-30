@@ -62,6 +62,13 @@ services:
       RELEASE_NODE: gavel@node3
     ports: ["4003:4000"]
 
+  lb:
+    image: caddy:2.11.9
+    profiles: [cluster]
+    ports: ["4000:4000"]
+    volumes: ["./deploy:/etc/caddy:ro"]
+    depends_on: [node1, node2, node3]
+
   db:
     image: postgres:17.11-bookworm
     environment:

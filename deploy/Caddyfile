@@ -1,0 +1,11 @@
+:4000 {
+	reverse_proxy node1:4000 node2:4000 node3:4000 {
+		lb_policy round_robin
+		health_uri /healthz
+		health_interval 1s
+		health_headers {
+			Host localhost
+		}
+		fail_duration 5s
+	}
+}
