@@ -1,6 +1,6 @@
 defmodule Gavel.Check do
   @moduledoc """
-  Checks committed auction logs for sequence gaps and invalid histories.
+  Checks committed auction logs and acknowledged bids for consistency.
   """
 
   import Ecto.Query
@@ -11,17 +11,50 @@ defmodule Gavel.Check do
   alias Gavel.Store.EventRecord
 
   @spec run([map()]) :: %{ok: boolean(), violations: [map()], stats: map()}
-  def run(_acks) do
+  def run(acks) do
+    records = Repo.all(from(e in EventRecord, order_by: [asc: e.auction_id, asc: e.seq]))
+    definite_acks = Enum.filter(acks, &(Map.fetch!(&1, "outcome") in ["accepted", "duplicate"]))
+
+    bids =
+      records
+      |> Enum.reject(&is_nil(&1.request_id))
+      |> Enum.group_by(&{&1.auction_id, &1.request_id}, &Map.fetch!(&1.payload, "amount"))
+
     violations =
-      from(e in EventRecord, order_by: [asc: e.auction_id, asc: e.seq])
-      |> Repo.all()
+      records
       |> Enum.chunk_by(& &1.auction_id)
       |> Enum.flat_map(fn records ->
         sequence_violations(records) ++ history_violations(records)
       end)
+      |> Kernel.++(ack_violations(definite_acks, bids))
 
-    %{ok: violations == [], violations: violations, stats: %{}}
+    stored_unacked = bids |> Map.drop(Enum.map(definite_acks, &ack_key/1)) |> map_size()
+
+    %{ok: violations == [], violations: violations, stats: %{stored_unacked: stored_unacked}}
   end
+
+  defp ack_violations(acks, bids) do
+    Enum.flat_map(acks, fn ack ->
+      amount = Map.fetch!(ack, "amount")
+
+      kind =
+        case Map.get(bids, ack_key(ack), []) do
+          [^amount] -> nil
+          [] -> "lost_ack"
+          [_] -> "amount_mismatch"
+          _ -> "duplicate_request"
+        end
+
+      if kind do
+        {auction_id, request_id} = ack_key(ack)
+        [%{auction_id: auction_id, request_id: request_id, kind: kind}]
+      else
+        []
+      end
+    end)
+  end
+
+  defp ack_key(ack), do: {Map.fetch!(ack, "auction_id"), Map.fetch!(ack, "request_id")}
 
   defp sequence_violations(records) do
     records

@@ -59,6 +59,80 @@ defmodule Gavel.CheckTest do
              )
   end
 
+  test "reports accepted and duplicate acknowledgements missing from their auction" do
+    other_auction = insert_log([1, 2])
+    empty_auction = insert_log([1])
+    absent_auction = Ecto.UUID.generate()
+
+    acks = [
+      ack(empty_auction, "req-2", 2_000, "accepted"),
+      ack(other_auction, "missing", 3_000, "duplicate"),
+      ack(absent_auction, "req-2", 2_000, "accepted")
+    ]
+
+    assert %{ok: false, violations: violations} = Check.run(acks)
+
+    assert violations == [
+             %{auction_id: empty_auction, request_id: "req-2", kind: "lost_ack"},
+             %{auction_id: other_auction, request_id: "missing", kind: "lost_ack"},
+             %{auction_id: absent_auction, request_id: "req-2", kind: "lost_ack"}
+           ]
+  end
+
+  test "reports acknowledgement amounts that differ from the stored bid" do
+    auction_id = insert_log([1, 2, 3])
+
+    acks = [
+      ack(auction_id, "req-2", 2_001, "accepted"),
+      ack(auction_id, "req-3", 3_001, "duplicate")
+    ]
+
+    assert %{ok: false, violations: violations} = Check.run(acks)
+
+    assert violations == [
+             %{auction_id: auction_id, request_id: "req-2", kind: "amount_mismatch"},
+             %{auction_id: auction_id, request_id: "req-3", kind: "amount_mismatch"}
+           ]
+  end
+
+  test "accepts repeated acknowledgements of a single stored bid per auction" do
+    first = insert_log([1, 2])
+    second = insert_log([1, 2])
+
+    acks = [
+      ack(first, "req-2", 2_000, "accepted"),
+      ack(first, "req-2", 2_000, "duplicate"),
+      ack(first, "req-2", 2_000, "duplicate"),
+      ack(second, "req-2", 2_000, "duplicate")
+    ]
+
+    assert %{ok: true, violations: [], stats: %{stored_unacked: 0}} = Check.run(acks)
+  end
+
+  test "counts stored bids without definite acknowledgements without a violation" do
+    first = insert_log([1, 2, 3, 4])
+    insert_log([1, 2])
+
+    acks = [
+      ack(first, "req-2", 2_000, "accepted"),
+      ack(first, "req-2", 2_000, "duplicate"),
+      ack(first, "req-3", 3_000, "unavailable"),
+      ack(first, "not-stored", 5_000, "rejected")
+    ]
+
+    assert %{ok: true, violations: [], stats: %{stored_unacked: 3}} = Check.run(acks)
+    assert %{ok: true, violations: [], stats: %{stored_unacked: 4}} = Check.run([])
+  end
+
+  defp ack(auction_id, request_id, amount, outcome) do
+    %{
+      "auction_id" => auction_id,
+      "request_id" => request_id,
+      "amount" => amount,
+      "outcome" => outcome
+    }
+  end
+
   defp insert_log(seqs) do
     config = %Config{
       title: "Lot",
