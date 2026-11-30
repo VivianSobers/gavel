@@ -8,6 +8,7 @@ defmodule Gavel.Check do
   alias Gavel.Clock
   alias Gavel.Repo
   alias Gavel.Rules
+  alias Gavel.Store.AuctionRecord
   alias Gavel.Store.Codec
   alias Gavel.Store.EventRecord
 
@@ -32,7 +33,15 @@ defmodule Gavel.Check do
 
     stored_unacked = bids |> Map.drop(Enum.map(definite_acks, &ack_key/1)) |> map_size()
 
-    %{ok: violations == [], violations: violations, stats: %{stored_unacked: stored_unacked}}
+    %{
+      ok: violations == [],
+      violations: violations,
+      stats: %{
+        auctions: Repo.aggregate(AuctionRecord, :count),
+        bids: Enum.count(records, &(&1.type == "bid_accepted")),
+        stored_unacked: stored_unacked
+      }
+    }
   end
 
   defp ack_violations(acks, bids) do

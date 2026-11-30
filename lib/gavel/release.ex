@@ -19,6 +19,16 @@ defmodule Gavel.Release do
     :ok
   end
 
+  @doc "Prints a JSON consistency report and exits with its result."
+  @spec check(Path.t()) :: no_return()
+  def check(ack_file) do
+    load_app()
+    acks = ack_file |> File.stream!() |> Enum.map(&Jason.decode!/1)
+    {:ok, report, _} = Ecto.Migrator.with_repo(Gavel.Repo, fn _ -> Gavel.Check.run(acks) end)
+    IO.puts(Jason.encode!(report, pretty: true))
+    System.halt(if report.ok, do: 0, else: 1)
+  end
+
   @doc "Runs a seeded load session and saves its acknowledgements and configuration."
   @spec bots(keyword()) :: :ok
   def bots(opts) do

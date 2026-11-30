@@ -16,6 +16,18 @@ defmodule Gavel.CheckTest do
     Clock.Test.set(@ends_at)
   end
 
+  test "reports auction and bid totals alongside unacknowledged bids" do
+    first = insert_log([1, 2, 3])
+    insert_log([1, 2])
+    insert_log([1])
+
+    assert Check.run([ack(first, "req-2", 2_000, "accepted")]) == %{
+             ok: true,
+             violations: [],
+             stats: %{auctions: 3, bids: 3, stored_unacked: 2}
+           }
+  end
+
   test "reports every unclosed auction only after the ten second grace period" do
     overdue = for _ <- 1..2, do: insert_log([1])
 
@@ -105,7 +117,11 @@ defmodule Gavel.CheckTest do
   end
 
   test "accepts an empty database" do
-    assert %{ok: true, violations: [], stats: %{}} = Check.run([])
+    assert Check.run([]) == %{
+             ok: true,
+             violations: [],
+             stats: %{auctions: 0, bids: 0, stored_unacked: 0}
+           }
   end
 
   test "reports every history with a tampered bid amount" do
