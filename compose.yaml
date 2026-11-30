@@ -30,6 +30,38 @@ services:
       db:
         condition: service_healthy
 
+  node1: &node
+    image: gavel:local
+    profiles: [cluster]
+    environment: &node_env
+      DATABASE_URL: "${DATABASE_URL:-ecto://postgres:postgres@db/gavel}"
+      SECRET_KEY_BASE: "${SECRET_KEY_BASE:-0000000000000000000000000000000000000000000000000000000000000000}"
+      PHX_HOST: localhost
+      PORT: "4000"
+      RELEASE_DISTRIBUTION: sname
+      RELEASE_NODE: gavel@node1
+      GAVEL_COOKIE: "${GAVEL_COOKIE:-gavel_dev_cookie}"
+      GAVEL_CLUSTER_NODES: gavel@node1,gavel@node2,gavel@node3
+      PHX_SERVER: "true"
+    ports: ["4001:4000"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  node2:
+    <<: *node
+    environment:
+      <<: *node_env
+      RELEASE_NODE: gavel@node2
+    ports: ["4002:4000"]
+
+  node3:
+    <<: *node
+    environment:
+      <<: *node_env
+      RELEASE_NODE: gavel@node3
+    ports: ["4003:4000"]
+
   db:
     image: postgres:17.11-bookworm
     environment:

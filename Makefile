@@ -4,7 +4,7 @@ export HOST_UID HOST_GID
 DC  := docker compose
 RUN := $(DC) run --rm dev
 
-.PHONY: image toolchain mix gleam gleam-test asset-test db-up db-down db-reset deps test test-cluster fmt check release-image release-smoke
+.PHONY: image toolchain mix gleam gleam-test asset-test db-up db-down db-reset deps test test-cluster fmt check release-image release-smoke cluster-up cluster-down
 
 image:
 	$(DC) build dev
@@ -52,6 +52,12 @@ check: db-up
 
 release-image:
 	docker build -t gavel:local .
+
+cluster-up: release-image
+	$(DC) --profile cluster up -d --wait
+
+cluster-down:
+	$(DC) --profile cluster down
 
 release-smoke: release-image
 	out=$$(docker run --rm -e DATABASE_URL=ecto://u:p@nowhere/db -e SECRET_KEY_BASE=$$(printf '%064d' 0) gavel:local bin/gavel eval 'IO.puts(:gavel_rules.version())') && test "$$out" = "0.1.0" && echo "$$out"
