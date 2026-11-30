@@ -4,6 +4,7 @@ defmodule Gavel.RouterTest do
   alias Gavel.Clock
   alias Gavel.Cluster.Membership
   alias Gavel.Cluster.Ring
+  alias Gavel.Cluster.Rpc
   alias Gavel.Router
   alias Gavel.Rules.Bid
   alias Gavel.Rules.Config
@@ -151,6 +152,35 @@ defmodule Gavel.RouterTest do
 
       assert Router.dispatch(auction_id, command) == duplicate_reply
       assert length(FakeRpc.calls()) == 2
+    end
+
+    test "retries when the first remote attempt raises and returns the second reply" do
+      first_call = fn ->
+        Rpc.call(node(), :erlang, :error, [:badarg], 5_000)
+      end
+
+      duplicate_reply = {:duplicate, :fake_bid, :fake_view}
+      start_supervised!({FakeRpc, [first_call, duplicate_reply]})
+      Application.put_env(:gavel, :rpc, FakeRpc)
+
+      auction_id = Ecto.UUID.generate()
+      command = {:place_bid, "req-raise", "alice", 1_000}
+      expected_owner = Router.owner(auction_id)
+
+      assert Router.dispatch(auction_id, command) == duplicate_reply
+
+      assert [
+               {^expected_owner, Gavel.Auction.Local, :command, [^auction_id, ^command], 5_000},
+               {^expected_owner, Gavel.Auction.Local, :command, [^auction_id, ^command], 5_000}
+             ] = FakeRpc.calls()
+    end
+
+    test "returns unsupported rpc error without retrying" do
+      start_supervised!({FakeRpc, [{:error, {:erpc, :notsup}}, {:accepted, :fake_event}]})
+      Application.put_env(:gavel, :rpc, FakeRpc)
+
+      assert Router.dispatch(Ecto.UUID.generate(), :view) == {:error, {:erpc, :notsup}}
+      assert length(FakeRpc.calls()) == 1
     end
 
     test "retries when owner returns {:error, {:erpc, :noconnection}} and succeeds when accepted" do

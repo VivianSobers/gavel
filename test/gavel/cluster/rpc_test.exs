@@ -8,6 +8,17 @@ defmodule Gavel.Cluster.RpcTest do
       assert Rpc.call(node(), Kernel, :+, [1, 2], 5_000) == 3
     end
 
+    test "returns outcome_unknown when the remote function raises" do
+      for reason <- [%ArgumentError{message: "unknown registry: Gavel.Auction.Registry"}, :badarg] do
+        assert Rpc.call(node(), :erlang, :error, [reason], 5_000) ==
+                 {:error, :outcome_unknown}
+      end
+    end
+
+    test "preserves erpc errors for invalid call arguments" do
+      assert Rpc.call(node(), Kernel, :+, [1, 2], -1) == {:error, {:erpc, :badarg}}
+    end
+
     test "returns {:error, {:erpc, :noconnection}} when node is not connected" do
       assert Rpc.call(:nonexistent@nohost, Kernel, :+, [1, 2], 5_000) ==
                {:error, {:erpc, :noconnection}}
