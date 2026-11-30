@@ -82,6 +82,45 @@ defmodule Gavel.StoreTest do
     end
   end
 
+  describe "acquire_lease/2" do
+    setup do
+      auction =
+        Repo.insert!(%AuctionRecord{
+          title: "Vintage Watch",
+          seller: "alice",
+          config: %{"starting_price" => 100},
+          ends_at: DateTime.utc_now()
+        })
+
+      %{auction_id: auction.id}
+    end
+
+    test "first acquisition returns epoch 1", %{auction_id: auction_id} do
+      assert {:ok, 1} = Store.acquire_lease(auction_id, "node1")
+
+      assert %{rows: [["node1", 1, %DateTime{}]]} =
+               Repo.query!(
+                 "SELECT owner, epoch, updated_at FROM auction_leases WHERE auction_id = $1",
+                 [Ecto.UUID.dump!(auction_id)]
+               )
+    end
+
+    test "every acquisition increments the epoch for the same or another owner", %{
+      auction_id: auction_id
+    } do
+      assert {:ok, 1} = Store.acquire_lease(auction_id, "node1")
+      assert {:ok, 2} = Store.acquire_lease(auction_id, "node1")
+      assert {:ok, 3} = Store.acquire_lease(auction_id, "node2")
+      assert {:ok, 4} = Store.acquire_lease(auction_id, "node2")
+
+      assert %{rows: [["node2", 4]]} =
+               Repo.query!(
+                 "SELECT owner, epoch FROM auction_leases WHERE auction_id = $1",
+                 [Ecto.UUID.dump!(auction_id)]
+               )
+    end
+  end
+
   describe "load/1" do
     test "returns {:error, :not_found} for unknown auction id" do
       unknown_id = Ecto.UUID.generate()

@@ -25,6 +25,26 @@ defmodule Gavel.Store do
   end
 
   @doc """
+  Acquires an auction lease for an owner and returns its next fencing epoch.
+  """
+  @spec acquire_lease(binary(), binary()) :: {:ok, pos_integer()}
+  def acquire_lease(auction_id, owner) do
+    %{rows: [[epoch]]} =
+      Repo.query!(
+        """
+        INSERT INTO auction_leases (auction_id, owner, epoch, updated_at)
+        VALUES ($1, $2, 1, now())
+        ON CONFLICT (auction_id) DO UPDATE
+        SET epoch = auction_leases.epoch + 1, owner = EXCLUDED.owner, updated_at = now()
+        RETURNING epoch
+        """,
+        [Ecto.UUID.dump!(auction_id), owner]
+      )
+
+    {:ok, epoch}
+  end
+
+  @doc """
   Appends events for an auction starting at `expected_seq + 1` in one transaction.
   Returns `{:ok, new_seq}` on success or `{:error, :conflict}` on a unique violation
   on the sequence primary key or request id index. Appending a `:closed` event sets
