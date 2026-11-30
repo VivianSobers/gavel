@@ -2,7 +2,11 @@ defmodule Gavel.CheckTest do
   use Gavel.DataCase, async: true
 
   alias Gavel.Check
+  alias Gavel.Rules.Bid
+  alias Gavel.Rules.Config
+  alias Gavel.Rules.Event
   alias Gavel.Store.AuctionRecord
+  alias Gavel.Store.Codec
   alias Gavel.Store.EventRecord
 
   test "reports the first missing sequence in every gapped auction log" do
@@ -33,21 +37,74 @@ defmodule Gavel.CheckTest do
     assert %{ok: true, violations: [], stats: %{}} = Check.run([])
   end
 
+  test "reports every history with a tampered bid amount" do
+    tampered = for _ <- 1..2, do: insert_log([1, 2])
+    insert_log([1, 2, 3])
+
+    for auction_id <- tampered do
+      record = Repo.get_by!(EventRecord, auction_id: auction_id, seq: 2)
+      payload = Map.put(record.payload, "amount", 500)
+      record |> change(payload: payload) |> Repo.update!()
+    end
+
+    assert %{ok: false, violations: violations} = Check.run([])
+
+    assert Enum.sort_by(violations, & &1.auction_id) ==
+             Enum.sort_by(
+               for(
+                 auction_id <- tampered,
+                 do: %{auction_id: auction_id, kind: "invalid_history"}
+               ),
+               & &1.auction_id
+             )
+  end
+
   defp insert_log(seqs) do
+    config = %Config{
+      title: "Lot",
+      seller: "seller",
+      starting_price: 1_000,
+      reserve: nil,
+      ends_at: 1_700_000_000_000,
+      snipe_window_ms: 0,
+      extension_ms: 0,
+      max_extensions: 0
+    }
+
+    {_, config_payload, _} = Codec.encode(%Event{type: :opened, config: config})
+
     auction =
       Repo.insert!(%AuctionRecord{
         title: "Lot",
         seller: "seller",
-        config: %{},
-        ends_at: DateTime.utc_now()
+        config: config_payload,
+        ends_at: DateTime.from_unix!(config.ends_at * 1_000, :microsecond)
       })
 
     for seq <- seqs do
+      event =
+        if seq == Enum.min(seqs) do
+          %Event{type: :opened, config: config}
+        else
+          %Event{
+            type: :bid_accepted,
+            bid: %Bid{
+              request_id: "req-#{seq}",
+              bidder: "bidder_#{seq}",
+              amount: seq * 1_000,
+              at: 100
+            }
+          }
+        end
+
+      {type, payload, request_id} = Codec.encode(event)
+
       Repo.insert!(%EventRecord{
         auction_id: auction.id,
         seq: seq,
-        type: "opened",
-        payload: %{}
+        type: type,
+        payload: payload,
+        request_id: request_id
       })
     end
 

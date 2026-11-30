@@ -1,11 +1,13 @@
 defmodule Gavel.Check do
   @moduledoc """
-  Checks committed auction logs for sequence gaps.
+  Checks committed auction logs for sequence gaps and invalid histories.
   """
 
   import Ecto.Query
 
   alias Gavel.Repo
+  alias Gavel.Rules
+  alias Gavel.Store.Codec
   alias Gavel.Store.EventRecord
 
   @spec run([map()]) :: %{ok: boolean(), violations: [map()], stats: map()}
@@ -14,7 +16,9 @@ defmodule Gavel.Check do
       from(e in EventRecord, order_by: [asc: e.auction_id, asc: e.seq])
       |> Repo.all()
       |> Enum.chunk_by(& &1.auction_id)
-      |> Enum.flat_map(&sequence_violations/1)
+      |> Enum.flat_map(fn records ->
+        sequence_violations(records) ++ history_violations(records)
+      end)
 
     %{ok: violations == [], violations: violations, stats: %{}}
   end
@@ -28,5 +32,14 @@ defmodule Gavel.Check do
       end
     end)
     |> List.wrap()
+  end
+
+  defp history_violations([first | _] = records) do
+    events = Enum.map(records, &Codec.decode(&1.type, &1.payload))
+
+    case Rules.validate_history(events) do
+      {:ok, _view} -> []
+      {:error, _reason} -> [%{auction_id: first.auction_id, kind: "invalid_history"}]
+    end
   end
 end
