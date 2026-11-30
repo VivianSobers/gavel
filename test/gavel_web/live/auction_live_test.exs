@@ -239,6 +239,42 @@ defmodule GavelWeb.AuctionLiveTest do
   end
 
   describe "auction page" do
+    test "counts connected watchers as they join and leave", %{conn: conn} do
+      id = create_auction()
+      topic = "watchers:" <> id
+      Phoenix.PubSub.subscribe(Gavel.PubSub, topic)
+
+      assert get(conn, ~p"/auctions/#{id}") |> html_response(200) =~ "0 watching"
+
+      {:ok, first, _html} = live(conn, ~p"/auctions/#{id}")
+      assert has_element?(first, "#watcher-count", "1 watching")
+
+      other_conn = build_conn() |> init_test_session(handle: "carol")
+      {:ok, second, _html} = live(other_conn, ~p"/auctions/#{id}")
+
+      assert_receive %Phoenix.Socket.Broadcast{
+                       topic: ^topic,
+                       event: "presence_diff",
+                       payload: %{joins: %{"carol" => _}}
+                     },
+                     1_000
+
+      assert has_element?(first, "#watcher-count", "2 watching")
+      assert has_element?(second, "#watcher-count", "2 watching")
+      assert Map.keys(GavelWeb.Presence.list(topic)) |> Enum.sort() == ["bidder", "carol"]
+
+      GenServer.stop(second.pid)
+
+      assert_receive %Phoenix.Socket.Broadcast{
+                       topic: ^topic,
+                       event: "presence_diff",
+                       payload: %{leaves: %{"carol" => _}}
+                     },
+                     1_000
+
+      assert has_element?(first, "#watcher-count", "1 watching")
+    end
+
     test "shows the auction and its minimum bid", %{conn: conn} do
       id = create_auction()
 

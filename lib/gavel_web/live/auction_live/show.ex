@@ -9,6 +9,7 @@ defmodule GavelWeb.AuctionLive.Show do
   alias Gavel.Clock
   alias Gavel.Router
   alias GavelWeb.Format
+  alias GavelWeb.Presence
 
   @tick_ms 1_000
 
@@ -34,6 +35,7 @@ defmodule GavelWeb.AuctionLive.Show do
          assign(socket,
            page_title: view.title,
            auction_id: id,
+           watcher_count: track_watchers(id, socket),
            view: view,
            now: Clock.now_ms(),
            request_id: new_request_id(),
@@ -68,6 +70,11 @@ defmodule GavelWeb.AuctionLive.Show do
     {:noreply, put_view(socket, view)}
   end
 
+  def handle_info(%Phoenix.Socket.Broadcast{event: "presence_diff"}, socket) do
+    count = Presence.list("watchers:" <> socket.assigns.auction_id) |> map_size()
+    {:noreply, assign(socket, watcher_count: count)}
+  end
+
   def handle_info(:tick, socket) do
     if socket.assigns.view.status == :open, do: schedule_tick()
     {:noreply, socket |> assign(now: Clock.now_ms()) |> refresh_if_overdue()}
@@ -81,6 +88,8 @@ defmodule GavelWeb.AuctionLive.Show do
         {@view.title}
         <:subtitle>Sold by {@view.seller}</:subtitle>
       </.header>
+
+      <p id="watcher-count">{@watcher_count} watching</p>
 
       <p id="auction-status" class="text-lg font-semibold">
         {status_line(@view, @now)}
@@ -109,6 +118,17 @@ defmodule GavelWeb.AuctionLive.Show do
 
   defp leave(socket, message) do
     socket |> put_flash(:error, message) |> push_navigate(to: ~p"/")
+  end
+
+  defp track_watchers(id, socket) do
+    if connected?(socket) do
+      topic = "watchers:" <> id
+      Phoenix.PubSub.subscribe(Gavel.PubSub, topic)
+      {:ok, _ref} = Presence.track(self(), topic, socket.assigns.handle, %{})
+      Presence.list(topic) |> map_size()
+    else
+      0
+    end
   end
 
   defp schedule_tick, do: Process.send_after(self(), :tick, @tick_ms)
